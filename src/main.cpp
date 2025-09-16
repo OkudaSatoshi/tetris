@@ -46,7 +46,7 @@ float bgmVolume = 100.0f;
 float sfxVolume = 100.0f;
 
 
-// テトリミノの形状データ (7種類、各4ブロックの相対座標)
+// テトリミノの形状データ (7種類、各4ブロックの相対座標) x,y,x,y
 Point figures[7][4] = {
     {{0,1}, {1,1}, {2,1}, {3,1}}, // I
     {{1,0}, {0,1}, {1,1}, {2,1}}, // T
@@ -70,12 +70,12 @@ sf::Color colors[8] = {
 };
 
 // 移動先の座標が有効かチェックする
-bool check() {
+bool check(Point piece[4]) {
     for (int i = 0; i < 4; i++) {
-        if (current_piece[i].x < 0 || current_piece[i].x >= FIELD_WIDTH || current_piece[i].y >= FIELD_HEIGHT) {
+        if (piece[i].x < 0 || piece[i].x >= FIELD_WIDTH || piece[i].y >= FIELD_HEIGHT) {
             return false; // 盤面の外側
         }
-        if (field[current_piece[i].y][current_piece[i].x]) {
+        if (piece[i].y >= 0 && field[piece[i].y][piece[i].x]) {
             return false;
         }
     }
@@ -87,7 +87,7 @@ void resetGame() {
     // 難易度に応じて落下速度を設定
     switch (currentDifficulty) {
         case Difficulty::Easy:
-            delay = 1.0f;
+            delay = 1.0f; // delayはテトリミノが一マス移動する時間
             break;
         case Difficulty::Normal:
             delay = 0.5f;
@@ -115,8 +115,9 @@ void resetGame() {
 
 int main()
 {
-    srand(time(0));
+    srand(time(0)); // 引数への書き込みを行わず、戻り値として経過秒数を返すだけ
     sf::RenderWindow window(sf::VideoMode(FIELD_WIDTH * TILE_SIZE + 200, FIELD_HEIGHT * TILE_SIZE), "Tetris");
+    window.setVerticalSyncEnabled(true); // 垂直同期を有効化
     sf::RectangleShape tile(sf::Vector2f(TILE_SIZE - 1, TILE_SIZE - 1));
 
     sf::Font font;
@@ -147,6 +148,7 @@ int main()
     score_text.setFillColor(sf::Color::White);
     score_text.setPosition(FIELD_WIDTH * TILE_SIZE + 20, 30);
 
+    // TODO: getLocalBoundsを変数に入れる scopeだけ作る
     sf::Text title_text("TETRIS", font, 80);
     title_text.setOrigin(title_text.getLocalBounds().width / 2, title_text.getLocalBounds().height / 2);
     title_text.setPosition(window.getSize().x / 2.0f, window.getSize().y / 2.0f - 150);
@@ -200,7 +202,7 @@ int main()
     paused_text.setOrigin(paused_text.getLocalBounds().width / 2, paused_text.getLocalBounds().height / 2);
     paused_text.setPosition(window.getSize().x / 2.0f, window.getSize().y / 2.0f - 150);
 
-    sf::Text resume_text("Resume", font, 32);
+    sf::Text resume_text("Continue", font, 32);
     resume_text.setOrigin(resume_text.getLocalBounds().width / 2, resume_text.getLocalBounds().height / 2);
 
     sf::RectangleShape overlay(sf::Vector2f(window.getSize()));
@@ -215,7 +217,7 @@ int main()
     int selectedGameOverIndex = 0;
     int selectedPauseIndex = 0;
     Point backup[4];
-    int dx = 0;
+    int dx = 0; // delta xの略称 水平方向の変化量
     bool rotate = false;
     bool hard_drop = false;
 
@@ -241,14 +243,11 @@ int main()
             if (event.type == sf::Event::KeyPressed) {
                 switch (currentState) {
                     case GameState::Title:
-                        if (event.key.code == sf::Keyboard::Up) {
+                        if (event.key.code == sf::Keyboard::Up || event.key.code == sf::Keyboard::Down) {
                             selectedTitleIndex = (selectedTitleIndex + 1) % 2;
                             selection_sound.play();
                         }
-                        if (event.key.code == sf::Keyboard::Down) {
-                            selectedTitleIndex = (selectedTitleIndex + 1) % 2;
-                            selection_sound.play();
-                        }
+
                         if (event.key.code == sf::Keyboard::Return) {
                             if (selectedTitleIndex == 0) currentState = GameState::DifficultySelection;
                             else currentState = GameState::Settings;
@@ -281,8 +280,8 @@ int main()
 
                         if (selectedSettingsIndex == 0) { // BGM Volume
                             float oldVolume = bgmVolume;
-                            if (event.key.code == sf::Keyboard::Left) bgmVolume = std::max(0.0f, bgmVolume - 10.0f);
-                            if (event.key.code == sf::Keyboard::Right) bgmVolume = std::min(100.0f, bgmVolume + 10.0f);
+                            if (event.key.code == sf::Keyboard::Left) bgmVolume = std::max(0.0f, bgmVolume - 10.0f); // 下限
+                            if (event.key.code == sf::Keyboard::Right) bgmVolume = std::min(100.0f, bgmVolume + 10.0f); // 上限
                             if (oldVolume != bgmVolume) {
                                 bgm.setVolume(bgmVolume);
                                 selection_sound.play();
@@ -298,7 +297,7 @@ int main()
                             }
                         }
 
-                        if (event.key.code == sf::Keyboard::Return && selectedSettingsIndex == 2) {
+                        if (event.key.code == sf::Keyboard::Return && selectedSettingsIndex == 2) { // Back to Title
                             currentState = GameState::Title;
                         }
                         break;
@@ -320,31 +319,27 @@ int main()
                             selection_sound.play();
                         }
                         if (event.key.code == sf::Keyboard::Return) {
-                            if (selectedPauseIndex == 0) currentState = GameState::Playing;
-                            else if (selectedPauseIndex == 1) { resetGame(); currentState = GameState::Playing; }
-                            else currentState = GameState::Title;
+                            if (selectedPauseIndex == 0) currentState = GameState::Playing; // Continue
+                            else if (selectedPauseIndex == 1) { resetGame(); currentState = GameState::Playing; } // Retry
+                            else currentState = GameState::Title; // Back to Title
                         }
                         break;
                     case GameState::GameOver:
                         if (fade_clock.getElapsedTime().asSeconds() > 2.0f) {
-                            if (event.key.code == sf::Keyboard::Up) {
-                                selectedGameOverIndex = (selectedGameOverIndex + 1) % 2;
-                                selection_sound.play();
-                            }
-                            if (event.key.code == sf::Keyboard::Down) {
+                            if (event.key.code == sf::Keyboard::Up || event.key.code == sf::Keyboard::Down) {
                                 selectedGameOverIndex = (selectedGameOverIndex + 1) % 2;
                                 selection_sound.play();
                             }
                             if (event.key.code == sf::Keyboard::Return) {
-                                if (selectedGameOverIndex == 0) { resetGame(); currentState = GameState::Playing; }
-                                else { currentState = GameState::Title; }
+                                if (selectedGameOverIndex == 0) { resetGame(); currentState = GameState::Playing; } // Retry
+                                else { currentState = GameState::Title; } // Back to Title
                             }
                         }
                         break;
                 }
             }
         }
-
+        // TODO: timeが関数と被る
         if (currentState == GameState::Playing) {
             float time = clock.getElapsedTime().asSeconds();
             clock.restart();
@@ -352,7 +347,7 @@ int main()
 
             for (int i = 0; i < 4; i++) backup[i] = current_piece[i];
             for (int i = 0; i < 4; i++) current_piece[i].x += dx;
-            if (!check()) for (int i = 0; i < 4; i++) current_piece[i] = backup[i];
+            if (!check(current_piece)) for (int i = 0; i < 4; i++) current_piece[i] = backup[i];
             dx = 0;
 
             if (rotate) {
@@ -362,27 +357,27 @@ int main()
                     current_piece[i].x = p.x - x;
                     current_piece[i].y = p.y + y;
                 }
-                if (!check()) for (int i = 0; i < 4; i++) current_piece[i] = backup[i];
+                if (!check(current_piece)) for (int i = 0; i < 4; i++) current_piece[i] = backup[i];
             }
             rotate = false;
 
             if (hard_drop) {
-                while(check()) for (int i = 0; i < 4; i++) current_piece[i].y++;
-                for (int i = 0; i < 4; i++) current_piece[i].y--;
+                while(check(current_piece)) for (int i = 0; i < 4; i++) current_piece[i].y++;
+                for (int i = 0; i < 4; i++) current_piece[i].y--; // whileループを抜けたとき、ピースは無効な位置にあるから、1段上に戻す
                 timer = delay;
             }
-            hard_drop = false;
+            hard_drop = false; // hard_dropのフラグをリセット
 
-            if (timer > delay) {
+            if (timer > delay) { // 通常の落下
                 for (int i = 0; i < 4; i++) backup[i] = current_piece[i];
                 for (int i = 0; i < 4; i++) current_piece[i].y += 1;
 
-                if (!check()) {
+                if (!check(current_piece)) {
                     for (int i = 0; i < 4; i++) field[backup[i].y][backup[i].x] = color_num;
 
                     int k = FIELD_HEIGHT - 1;
                     for (int i = FIELD_HEIGHT - 1; i > 0; i--) {
-                        int count = 0;
+                        int count = 0; // countでその行にいくつブロックが埋まっているか数える
                         for (int j = 0; j < FIELD_WIDTH; j++) {
                             if (field[i][j]) count++;
                             field[k][j] = field[i][j];
@@ -391,14 +386,14 @@ int main()
                         else score += 100;
                     }
 
-                    int n = rand() % 7;
+                    int n = rand() % 7; // テトリミノの生成
                     color_num = n + 1;
                     for (int i = 0; i < 4; i++) {
                         current_piece[i].x = figures[n][i].x + FIELD_WIDTH / 2 - 1;
                         current_piece[i].y = figures[n][i].y;
                     }
 
-                    if (!check()) {
+                    if (!check(current_piece)) {
                         bgm.stop();
                         game_over_sound.play();
                         currentState = GameState::GameOver;
@@ -413,7 +408,7 @@ int main()
 
         if (currentState == GameState::Title) {
             window.draw(title_text);
-            start_game_text.setFillColor(selectedTitleIndex == 0 ? sf::Color::Yellow : sf::Color::White);
+            start_game_text.setFillColor(selectedTitleIndex == 0 ? sf::Color::Yellow : sf::Color::White); // 条件 ? trueの時 : falseの時
             options_text.setFillColor(selectedTitleIndex == 1 ? sf::Color::Yellow : sf::Color::White);
             window.draw(start_game_text);
             window.draw(options_text);
@@ -448,7 +443,7 @@ int main()
             window.draw(back_text);
         }
         else if (currentState == GameState::Playing || currentState == GameState::Paused) {
-            score_text.setString("SCORE\n\n" + std::to_string(score));
+            score_text.setString("SCORE\n\n" + std::to_string(score)); // \nは改行
             window.draw(score_text);
 
             for (int i = 0; i < FIELD_HEIGHT; i++) {
@@ -458,6 +453,23 @@ int main()
                     window.draw(tile);
                 }
             }
+
+            Point ghost_piece[4];
+            for(int i=0; i<4; i++) ghost_piece[i] = current_piece[i];
+
+            while(check(ghost_piece)) {
+                for(int i=0; i<4; i++) ghost_piece[i].y++;
+            }
+            for(int i=0; i<4; i++) ghost_piece[i].y--; // 下がりすぎたマスを戻す
+
+            sf::Color ghost_color = colors[color_num];
+            ghost_color.a = 100;
+            for (int i = 0; i < 4; i++) {
+                tile.setFillColor(ghost_color);
+                tile.setPosition(ghost_piece[i].x * TILE_SIZE, ghost_piece[i].y * TILE_SIZE);
+                window.draw(tile);
+            }
+
             for (int i = 0; i < 4; i++) {
                 tile.setFillColor(colors[color_num]);
                 tile.setPosition(current_piece[i].x * TILE_SIZE, current_piece[i].y * TILE_SIZE);
@@ -499,7 +511,7 @@ int main()
 
             float fade_duration = 2.0f;
             float elapsed_time = fade_clock.getElapsedTime().asSeconds();
-            sf::Uint8 alpha = static_cast<sf::Uint8>(std::min(255.0f, (elapsed_time / fade_duration) * 255.0f));
+            sf::Uint8 alpha = static_cast<sf::Uint8>(std::min(255.0f, (elapsed_time / fade_duration) * 255.0f)); // fade out
 
             overlay.setFillColor(sf::Color(0, 0, 0, alpha / 2));
             window.draw(overlay);
